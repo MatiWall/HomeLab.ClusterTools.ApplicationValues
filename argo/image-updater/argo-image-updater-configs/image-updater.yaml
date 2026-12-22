@@ -41,6 +41,38 @@ spec:
         gitConfig:
           branch: master
           writeBackTarget: helmvalues:values.yaml
+    - namePattern: "pejzen"
+      images:
+        - alias: pejzen-frontend
+          imageName: docker-registry.mw.local/pejzen-frontend
+          manifestTargets:
+            helm:
+              name: "deployment.image.repository"
+              tag: "deployment.image.tag"
+      writeBackConfig:
+        method: git
+        gitConfig:
+          branch: master
+          writeBackTarget: helmvalues:values.yaml
+    - namePattern: "biodom"
+      images:
+        - alias: biodom-frontend
+          imageName: docker-registry.mw.local/biodom-frontend
+          manifestTargets:
+            helm:
+              name: "frontend.image.repository"
+              tag: "frontend.image.tag"
+        - alias: biodom-backend
+          imageName: docker-registry.mw.local/biodom-backend
+          manifestTargets:
+            helm:
+              name: "backend.image.repository"
+              tag: "backend.image.tag"
+      writeBackConfig:
+        method: git
+        gitConfig:
+          branch: master
+          writeBackTarget: helmvalues:values.yaml
     - namePattern: "authenticator"
       images:
         - alias: mwstack-authenticator
