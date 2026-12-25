@@ -1,6 +1,6 @@
-# One GitHub push webhook, two pipelines:
-#   push to a branch           -> mwstack-pipeline: build images (as before)
-#   push of a tag like v1.2.3  -> mwstack-package-pipeline: publish the repo's npm and python packages
+# One GitHub push webhook, two sensors (Argo Events allows an event in only one dependency per Sensor):
+#   build-pipeline:   push to a branch          -> mwstack-pipeline: build images (as before)
+#   package-pipeline: push of a tag like v1.2.3 -> mwstack-package-pipeline: publish npm and python packages
 apiVersion: argoproj.io/v1alpha1
 kind: Sensor
 metadata:
@@ -18,24 +18,9 @@ spec:
             type: string
             value:
               - "^refs/heads/"
-    - name: tag-push
-      eventSourceName: build-pipeline-webhook
-      eventName: build-pipeline
-      filters:
-        data:
-          - path: body.ref
-            type: string
-            value:
-              - "^refs/tags/v[0-9]+[.][0-9]+[.][0-9]+"
-          # GitHub also sends a push event when a tag is deleted.
-          - path: body.deleted
-            type: bool
-            value:
-              - "false"
   triggers:
     - template:
         name: build-pipeline-trigger
-        conditions: branch-push
         k8s:
           operation: create
           source:
@@ -56,9 +41,32 @@ spec:
                 dependencyName: branch-push
                 dataKey: body.repository.name
               dest: spec.arguments.parameters.0.value
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Sensor
+metadata:
+  name: package-pipeline
+spec:
+  template:
+    serviceAccountName: argo-events-build-pipeline-sa
+  dependencies:
+    - name: tag-push
+      eventSourceName: build-pipeline-webhook
+      eventName: build-pipeline
+      filters:
+        data:
+          - path: body.ref
+            type: string
+            value:
+              - "^refs/tags/v[0-9]+[.][0-9]+[.][0-9]+"
+          # GitHub also sends a push event when a tag is deleted.
+          - path: body.deleted
+            type: bool
+            value:
+              - "false"
+  triggers:
     - template:
         name: package-pipeline-trigger
-        conditions: tag-push
         k8s:
           operation: create
           source:
@@ -85,7 +93,6 @@ spec:
                 dependencyName: tag-push
                 dataKey: body.ref
               dest: spec.arguments.parameters.1.value
-
 ---
 apiVersion: v1
 kind: ServiceAccount
