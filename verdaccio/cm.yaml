@@ -11,6 +11,8 @@ data:
     auth:
       htpasswd:
         file: ./htpasswd
+        # No more sign-ups: create users before this is applied (npm adduser --registry https://verdaccio.mw.local/).
+        max_users: -1
 
     uplinks:
       npmjs:
@@ -21,20 +23,20 @@ data:
       # Our own scope lives only here: never fall back to npmjs, where anyone could publish a higher version.
       '@mwstack/*':
         access: $all
-        publish: $all
-        unpublish: $all
+        publish: $authenticated
+        unpublish: $authenticated
 
       '@*/*':
         # scoped packages
         access: $all
-        publish: $all
-        unpublish: $all
+        publish: $authenticated
+        unpublish: $authenticated
         proxy: npmjs
 
       '**':
         access: $all
-        publish: $all
-        unpublish: $all
+        publish: $authenticated
+        unpublish: $authenticated
         proxy: npmjs
     server:
       keepAliveTimeout: 60
