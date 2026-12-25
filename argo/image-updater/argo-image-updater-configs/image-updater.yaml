@@ -41,6 +41,19 @@ spec:
         gitConfig:
           branch: master
           writeBackTarget: helmvalues:values.yaml
+    - namePattern: fittracker-mcp
+      images:
+        - alias: fittracker-mcp
+          imageName: docker-registry.mw.local/fittracker-mcp
+          manifestTargets:
+            helm:
+              name: "deployment.image.repository"
+              tag: "deployment.image.tag"
+      writeBackConfig:
+        method: git
+        gitConfig:
+          branch: master
+          writeBackTarget: helmvalues:values.yaml
     - namePattern: "pejzen"
       images:
         - alias: pejzen-frontend
