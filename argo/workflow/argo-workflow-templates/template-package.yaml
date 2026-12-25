@@ -2,7 +2,7 @@
 # Credentials come from the optional secret package-publish (namespace argo):
 #   npm-token                    a verdaccio token for the pipeline user
 #   pypi-username, pypi-password an upload user of pypi.mw.local
-# Without it, publishing works only while the registry lets anyone publish.
+# Without it, npm sends a placeholder token, which works because verdaccio lets anyone publish.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -40,9 +40,9 @@ spec:
             if has_script build; then run build; fi
             if has_script test; then run test; fi
 
-            if [ -n "${NPM_TOKEN:-}" ]; then
-              echo "//verdaccio.mw.local/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
-            fi
+            # npm refuses to publish without a token (ENEEDAUTH), even to an open registry: verdaccio lets
+            # anyone publish, so a placeholder does when there is no package-publish secret.
+            echo "//verdaccio.mw.local/:_authToken=${NPM_TOKEN:-anonymous}" > "$HOME/.npmrc"
             echo "Publishing $name@$want"
             npm publish --registry https://verdaccio.mw.local/ --access public
         workingDir: /src/{{inputs.parameters.subpath}}
