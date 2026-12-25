@@ -1,0 +1,117 @@
+# Build and publish one package. Used by mwstack-package-pipeline, which clones the repo into the workdir.
+# Credentials come from the optional secret package-publish (namespace argo):
+#   npm-token                    a verdaccio token for the pipeline user
+#   pypi-username, pypi-password an upload user of pypi.mw.local
+# Without it, publishing works only while the registry lets anyone publish.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: package-templates
+spec:
+  serviceAccountName: argo-workflow-svc
+  templates:
+    - name: npm-publish
+      inputs:
+        parameters:
+          - name: subpath
+          - name: version
+      volumes:
+        - name: ca-bundle
+          configMap:
+            name: homelab-root-ca-bundle
+      container:
+        image: node:22-alpine
+        command: [sh, -c]
+        args:
+          - |
+            set -eu
+            want="{{inputs.parameters.version}}"
+            have="$(node -p "require('./package.json').version")"
+            name="$(node -p "require('./package.json').name")"
+            if [ "$have" != "$want" ]; then
+              echo "package.json has version $have but the tag is v$want: bump it, commit, and tag that commit."
+              exit 1
+            fi
+
+            corepack enable
+            if [ -f yarn.lock ]; then yarn install --immutable; else npm ci; fi
+            has_script() { node -e "process.exit(require('./package.json').scripts?.['$1'] ? 0 : 1)"; }
+            run() { if [ -f yarn.lock ]; then yarn run "$1"; else npm run "$1"; fi; }
+            if has_script build; then run build; fi
+            if has_script test; then run test; fi
+
+            if [ -n "${NPM_TOKEN:-}" ]; then
+              echo "//verdaccio.mw.local/:_authToken=${NPM_TOKEN}" > "$HOME/.npmrc"
+            fi
+            echo "Publishing $name@$want"
+            npm publish --registry https://verdaccio.mw.local/ --access public
+        workingDir: /src/{{inputs.parameters.subpath}}
+        env:
+          - name: CI
+            value: "true"
+          - name: COREPACK_ENABLE_DOWNLOAD_PROMPT
+            value: "0"
+          - name: NODE_EXTRA_CA_CERTS
+            value: /certs/root-certs.pem
+          - name: NPM_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: package-publish
+                key: npm-token
+                optional: true
+        volumeMounts:
+          - name: workdir
+            mountPath: /src
+          - name: ca-bundle
+            mountPath: /certs/root-certs.pem
+            subPath: root-certs.pem
+            readOnly: true
+
+    - name: python-publish
+      inputs:
+        parameters:
+          - name: subpath
+          - name: version
+      volumes:
+        - name: ca-bundle
+          configMap:
+            name: homelab-root-ca-bundle
+      container:
+        image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+        command: [sh, -c]
+        args:
+          - |
+            set -eu
+            cat /etc/ssl/certs/ca-certificates.crt /certs/root-certs.pem > /tmp/ca-bundle.pem
+            export SSL_CERT_FILE=/tmp/ca-bundle.pem
+
+            want="{{inputs.parameters.version}}"
+            have="$(python -c "import tomllib; d = tomllib.load(open('pyproject.toml', 'rb')); print(d.get('project', {}).get('version') or d.get('tool', {}).get('poetry', {}).get('version', ''))")"
+            if [ "$have" != "$want" ]; then
+              echo "pyproject.toml has version $have but the tag is v$want: bump it, commit, and tag that commit."
+              exit 1
+            fi
+
+            uv build --out-dir dist
+            uv publish --publish-url https://pypi.mw.local/ dist/*
+        workingDir: /src/{{inputs.parameters.subpath}}
+        env:
+          - name: UV_PUBLISH_USERNAME
+            valueFrom:
+              secretKeyRef:
+                name: package-publish
+                key: pypi-username
+                optional: true
+          - name: UV_PUBLISH_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: package-publish
+                key: pypi-password
+                optional: true
+        volumeMounts:
+          - name: workdir
+            mountPath: /src
+          - name: ca-bundle
+            mountPath: /certs/root-certs.pem
+            subPath: root-certs.pem
+            readOnly: true

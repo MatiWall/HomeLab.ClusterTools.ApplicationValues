@@ -18,6 +18,12 @@ data:
     # a list of other known repositories we can talk to
 
     packages:
+      # Our own scope lives only here: never fall back to npmjs, where anyone could publish a higher version.
+      '@mwstack/*':
+        access: $all
+        publish: $all
+        unpublish: $all
+
       '@*/*':
         # scoped packages
         access: $all

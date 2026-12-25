@@ -65,6 +65,9 @@ spec:
       inputs:
         parameters:
           - name: url
+          # Optional ref to check out, such as refs/tags/v1.2.3. Empty: the default branch.
+          - name: revision
+            default: ""
       outputs:
         parameters:
           - name: git-hash
@@ -84,7 +87,14 @@ spec:
             chmod 600 ~/.ssh/id_rsa
             ssh-keyscan -t rsa github.com >> ~/.ssh/known_hosts
 
-            git clone "{{inputs.parameters.url}}" .
+            if [ -z "{{inputs.parameters.revision}}" ]; then
+              git clone "{{inputs.parameters.url}}" .
+            else
+              git init -q .
+              git remote add origin "{{inputs.parameters.url}}"
+              git fetch -q --depth 1 origin "{{inputs.parameters.revision}}"
+              git checkout -q FETCH_HEAD
+            fi
 
             git rev-parse --short=7 HEAD > /tmp/git.txt
             

@@ -1,0 +1,127 @@
+# Publishes a repo's packages when a version tag (v1.2.3) is pushed. Started by the build-pipeline sensor.
+# The repo lists them in mwstack-pipeline.yaml:
+#
+#   packages:
+#     - path: .
+#       type: npm      # to verdaccio.mw.local
+#     - path: lib
+#       type: python   # to pypi.mw.local
+#
+# Every package in the repo is published with the tag's version, which must match the version in its
+# package.json or pyproject.toml: bump it, commit, then tag that commit. Images are not built here; they
+# keep building on branch pushes (mwstack-pipeline).
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: mwstack-package-pipeline
+spec:
+  podGC:
+    strategy: OnWorkflowSuccess
+    deleteDelayDuration: 1m
+  entrypoint: publish
+  serviceAccountName: argo-workflow-svc
+  volumeClaimTemplates:
+    - metadata:
+        name: workdir
+      spec:
+        accessModes: [ "ReadWriteOnce" ]
+        resources:
+          requests:
+            storage: 2Gi
+
+  arguments:
+    parameters:
+      - name: giturl
+        value: git@github.com:MatiWall/
+      - name: repo
+      - name: ref            # refs/tags/v1.2.3
+  templates:
+    - name: publish
+      dag:
+        tasks:
+          - name: git-clone
+            templateRef:
+              name: git-template
+              template: git-clone
+            arguments:
+              parameters:
+                - name: url
+                  value: "{{workflow.parameters.giturl}}{{workflow.parameters.repo}}"
+                - name: revision
+                  value: "{{workflow.parameters.ref}}"
+
+          - name: parse-packages
+            dependencies: [git-clone]
+            template: parse-packages
+
+          - name: publish-npm
+            dependencies: [parse-packages]
+            templateRef:
+              name: package-templates
+              template: npm-publish
+            arguments:
+              parameters:
+                - name: subpath
+                  value: "{{item.path}}"
+                - name: version
+                  value: "{{tasks.parse-packages.outputs.parameters.version}}"
+            withParam: "{{tasks.parse-packages.outputs.parameters.npm}}"
+
+          - name: publish-python
+            dependencies: [parse-packages]
+            templateRef:
+              name: package-templates
+              template: python-publish
+            arguments:
+              parameters:
+                - name: subpath
+                  value: "{{item.path}}"
+                - name: version
+                  value: "{{tasks.parse-packages.outputs.parameters.version}}"
+            withParam: "{{tasks.parse-packages.outputs.parameters.python}}"
+
+    - name: parse-packages
+      outputs:
+        parameters:
+          - name: version
+            valueFrom:
+              path: /tmp/version.txt
+          - name: npm
+            valueFrom:
+              path: /tmp/npm.json
+          - name: python
+            valueFrom:
+              path: /tmp/python.json
+      script:
+        image: python:3.12-slim
+        command: [python]
+        volumeMounts:
+          - name: workdir
+            mountPath: /src
+        source: |
+          import json, pathlib, re, subprocess, sys
+
+          subprocess.check_call([sys.executable, "-m", "pip", "-q", "install", "pyyaml"])
+          import yaml
+
+          ref = "{{workflow.parameters.ref}}"
+          match = re.fullmatch(r"refs/tags/v(\d+\.\d+\.\d+(?:[-+.][0-9A-Za-z.+-]+)?)", ref)
+          if not match:
+              sys.exit(f"{ref!r} is not a version tag like v1.2.3")
+          pathlib.Path("/tmp/version.txt").write_text(match.group(1))
+
+          pipeline_file = pathlib.Path("/src/mwstack-pipeline.yaml")
+          if not pipeline_file.exists():
+              sys.exit(f"{pipeline_file} does not exist.")
+          packages = (yaml.safe_load(pipeline_file.read_text()) or {}).get("packages") or []
+          if not packages:
+              print("No packages in mwstack-pipeline.yaml: nothing to publish.")
+
+          by_type = {"npm": [], "python": []}
+          for package in packages:
+              kind, path = package.get("type"), str(package.get("path", ".")).strip("/") or "."
+              if kind not in by_type:
+                  sys.exit(f"Unknown package type {kind!r} for {path}; use npm or python.")
+              by_type[kind].append({"path": path})
+          for kind, items in by_type.items():
+              pathlib.Path(f"/tmp/{kind}.json").write_text(json.dumps(items))

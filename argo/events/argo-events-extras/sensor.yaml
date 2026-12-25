@@ -1,3 +1,6 @@
+# One GitHub push webhook, two pipelines:
+#   push to a branch           -> mwstack-pipeline: build images (as before)
+#   push of a tag like v1.2.3  -> mwstack-package-pipeline: publish the repo's npm and python packages
 apiVersion: argoproj.io/v1alpha1
 kind: Sensor
 metadata:
@@ -6,12 +9,33 @@ spec:
   template:
     serviceAccountName: argo-events-build-pipeline-sa
   dependencies:
-    - name: webhook-dep
+    - name: branch-push
       eventSourceName: build-pipeline-webhook
       eventName: build-pipeline
+      filters:
+        data:
+          - path: body.ref
+            type: string
+            value:
+              - "^refs/heads/"
+    - name: tag-push
+      eventSourceName: build-pipeline-webhook
+      eventName: build-pipeline
+      filters:
+        data:
+          - path: body.ref
+            type: string
+            value:
+              - "^refs/tags/v[0-9]+[.][0-9]+[.][0-9]+"
+          # GitHub also sends a push event when a tag is deleted.
+          - path: body.deleted
+            type: bool
+            value:
+              - "false"
   triggers:
     - template:
         name: build-pipeline-trigger
+        conditions: branch-push
         k8s:
           operation: create
           source:
@@ -29,10 +53,39 @@ spec:
                       value: ""
           parameters:
             - src:
-                dependencyName: webhook-dep
+                dependencyName: branch-push
                 dataKey: body.repository.name
               dest: spec.arguments.parameters.0.value
-                  
+    - template:
+        name: package-pipeline-trigger
+        conditions: tag-push
+        k8s:
+          operation: create
+          source:
+            resource:
+              apiVersion: argoproj.io/v1alpha1
+              kind: Workflow
+              metadata:
+                generateName: package-pipeline-workflow-
+              spec:
+                workflowTemplateRef:
+                  name: mwstack-package-pipeline
+                arguments:
+                  parameters:
+                    - name: repo
+                      value: ""
+                    - name: ref
+                      value: ""
+          parameters:
+            - src:
+                dependencyName: tag-push
+                dataKey: body.repository.name
+              dest: spec.arguments.parameters.0.value
+            - src:
+                dependencyName: tag-push
+                dataKey: body.ref
+              dest: spec.arguments.parameters.1.value
+
 ---
 apiVersion: v1
 kind: ServiceAccount
