@@ -44,6 +44,10 @@ spec:
           set -e
 
           IMAGE="{{inputs.parameters.registry}}{{inputs.parameters.application-name}}:{{inputs.parameters.version}}"
+          # The daemon starts empty on every run, so the layer cache is kept in the registry, one tag per
+          # application. mode=max also saves the layers of earlier build stages. A missing cache (the first run)
+          # only gives a warning.
+          CACHE="{{inputs.parameters.registry}}{{inputs.parameters.application-name}}:buildcache"
 
           until buildctl --addr unix:///run/buildkit/buildkitd.sock debug workers > /dev/null 2>&1; do
             echo "Waiting for buildkitd sidecar..."
@@ -56,6 +60,8 @@ spec:
             --local context=. \
             --local dockerfile=. \
             --output type=image,name=${IMAGE},push=true \
+            --import-cache type=registry,ref=${CACHE} \
+            --export-cache type=registry,ref=${CACHE},mode=max \
             --secret id=homelab_ca,src=/home/user/certs/homelab-root-ca-bundle.pem
 
       workingDir: /src/{{inputs.parameters.subpath}}
