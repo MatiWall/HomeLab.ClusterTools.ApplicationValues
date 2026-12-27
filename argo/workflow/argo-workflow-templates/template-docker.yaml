@@ -30,6 +30,10 @@ spec:
       - name: buildkit-config
         configMap:
           name: buildkitd-toml-config
+      # The socket between the client and the daemon. One per pod: on the shared workdir, builds running at the
+      # same time would all use the same socket file and reach each other's daemon.
+      - name: buildkit-socket
+        emptyDir: {}
 
     # CLIENT CONTAINER
     container:
@@ -62,15 +66,23 @@ spec:
           mountPath: /home/user/certs/homelab-root-ca-bundle.pem
           subPath: root-certs.pem
           readOnly: true
-        - name: workdir
+        - name: buildkit-socket
           mountPath: /run/buildkit
-          subPath: buildkit-socket
 
     # DAEMON SIDECAR
     sidecars:
       - name: buildkitd
         image: moby/buildkit:master-rootless
-        args: ["--config", "/etc/buildkit/buildkitd.toml", "--addr", "unix:///run/buildkit/buildkitd.sock"]
+        # Argo stops the sidecar when the build is done, and buildkitd then ends with exit code 1, which Argo counts
+        # as a failed step even though the image is pushed. So end with 0 when asked to stop. If buildkitd dies by
+        # itself, its own exit code is kept and the step still fails.
+        command: [sh, -c]
+        args:
+          - |
+            rootlesskit buildkitd --config /etc/buildkit/buildkitd.toml --addr unix:///run/buildkit/buildkitd.sock &
+            pid=$!
+            trap 'kill -TERM "$pid" 2>/dev/null; wait "$pid"; exit 0' TERM INT
+            wait "$pid"
         securityContext:
           privileged: true
         volumeMounts:
@@ -82,6 +94,5 @@ spec:
             mountPath: /etc/buildkit/certs/homelab-root-ca-bundle.pem
             subPath: root-certs.pem
             readOnly: true
-          - name: workdir
+          - name: buildkit-socket
             mountPath: /run/buildkit
-            subPath: buildkit-socket
