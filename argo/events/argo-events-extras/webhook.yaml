@@ -13,6 +13,15 @@ spec:
   github:
     # event-source can run multiple HTTP servers. Simply define a unique port to start a new HTTP server
     build-pipeline:
+      # Argo Events refuses a github source without repositories. The list does not filter: with no API token
+      # here, a push from any repository with the webhook and the right secret is accepted.
+      repositories:
+        - owner: MatiWall
+          names:
+            - FitTracker
+            - pejzen
+            - biodom
+            - floorplanner
       # port to run HTTP server on
       port: "12000"
       # endpoint to listen to
