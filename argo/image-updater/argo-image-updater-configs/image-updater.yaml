@@ -28,6 +28,11 @@ spec:
             helm:
               name: "deployment.image.repository"
               tag: "deployment.image.tag"
+      writeBackConfig:
+        method: git
+        gitConfig:
+          branch: master
+          writeBackTarget: helmvalues:values.yaml
     - namePattern: fittracker-frontend
       images:
         - alias: fittracker-frontend
