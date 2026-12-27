@@ -11,4 +11,6 @@ data:
     spec:
       ttlStrategy:
         secondsAfterSuccess: 5
+        # Failed ones too, with their pods and work volumes, or they fill the disk. An hour to read the logs.
+        secondsAfterCompletion: 3600
       parallelism: 3
