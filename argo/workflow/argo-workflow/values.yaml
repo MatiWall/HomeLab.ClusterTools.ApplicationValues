@@ -1,5 +1,18 @@
 deployment:
   controller:
+    # Applied to every workflow that does not set these itself. The controller reads the config map this chart makes,
+    # not workflow-controller-configmap in argo-workflow-extras.
+    workflowDefaults:
+      metadata:
+        annotations:
+          argo: workflows
+      spec:
+        # Deletes a workflow with its pods and work volume, or they fill the disk. A failed one is kept an hour, to read the logs.
+        ttlStrategy:
+          secondsAfterSuccess: 5
+          secondsAfterCompletion: 3600
+        parallelism: 3
+
     # --- OpenTelemetry export from workflow-controller ---
     extraEnv:
       - name: OTEL_SERVICE_NAME
