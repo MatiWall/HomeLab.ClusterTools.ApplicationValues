@@ -1,5 +1,8 @@
 deployment:
   controller:
+    # One workflow at a time; the rest wait in line. Several image builds at once overload the two Pis.
+    parallelism: 1
+
     # Applied to every workflow that does not set these itself. The controller reads the config map this chart makes,
     # not workflow-controller-configmap in argo-workflow-extras.
     workflowDefaults:
@@ -11,7 +14,8 @@ deployment:
         ttlStrategy:
           secondsAfterSuccess: 5
           secondsAfterCompletion: 3600
-        parallelism: 3
+        # One step at a time, so a repository with several images builds them one by one.
+        parallelism: 1
 
     # --- OpenTelemetry export from workflow-controller ---
     extraEnv:

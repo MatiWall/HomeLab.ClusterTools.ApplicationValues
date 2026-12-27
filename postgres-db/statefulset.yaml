@@ -31,5 +31,5 @@ spec:
               mountPath: /var/lib/postgresql/data
       volumes:
         - name: postgres-pv
-          persistantVolumeClaim:
+          persistentVolumeClaim:
             claimName: postgres-pv-claim
